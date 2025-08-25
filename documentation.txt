@@ -1,0 +1,29 @@
+--@name chisel/documentation
+--@author Your Truly
+
+-- This thing imports .obj files & spawns them as hitboxes
+
+--[[
+    Chisel:Debug(bool Enabled)
+        If true, will print extra messages about what the chip is doing
+    
+    Chisel:SetPacketSize(number Size)
+        Sets the number of vertices that can be sent to server at a time
+        I recommend setting this before calling [ Chisel:LoadMeshConcave ] !
+            default = 75
+    
+    Chisel:LoadMeshConcave(string FileName, string ID)
+        Load a mesh & send it to server
+        FileName DOES NOT include the extension, and is relative to [ sf_filedata/undefined20/hitbox_mesh ]
+        ID is whatever you want; used for spawning props with this data
+        Do this before calling [Chisel:Initialize] !
+    
+    Chisel:SpawnCustom(string ID, function(entity) Func)
+        Places an order to spawn a prop using data from ID
+        Func takes an entity input; this is the prop that ends up spawning
+        Func allows you to do some final things to the prop, like set its position, parent it, etc.
+        Do this before calling [Chisel:Initialize] !
+    
+    Chisel:Initialize()
+        Put this bad boy somewhere after your done importing & placing orders
+]]

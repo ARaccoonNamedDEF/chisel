@@ -1,0 +1,371 @@
+--@name chisel/Core
+--@author DEF
+--@shared
+
+local Empty = function() end
+local NULL = game.getWorld()
+
+local Chisel = {}
+
+local Manager = {}
+local Package = {}
+local Console = {}
+
+local NetworkRate = 1 / 5
+local SpawnRate = 1 / 5
+
+-- Shared definitions
+do
+    function Chisel:Debug(Active)
+        Console:SetEnabled(Active)
+    end
+    
+    function Chisel:LoadMeshConcave() end
+    
+    function Chisel:SpawnCustom() end
+    
+    function Chisel:SetPacketSize() end
+end
+
+-- >> Console; prints debug messages
+do
+    local Enabled = false
+    
+    -- Turn on or off
+    function Console:SetEnabled(Active)
+        Enabled = Active
+    end
+    
+    -- Print a message
+    function Console:Print(Msg)
+        if not Enabled then return end
+        print(Msg)
+    end
+end
+
+if SERVER then
+    local Spawner = {}
+    
+    local OnPostSpawn = Empty
+    
+    -- >> Setup
+    do
+        -- Place an order for cuspom prop
+        -- Orders should be placed before the hitbox gets fully loaded
+        function Chisel:SpawnCustom(ID, Func)
+            Spawner:QueueProp(ID, Func)
+        end
+        
+        function Chisel:Initialize()
+            Manager:Initialize()
+        end
+    end
+    
+    -- >> Manager; very common stuff
+    do
+        function Manager:Initialize()
+            net.receive("data_format", function() Package:OnReceiveFormat() end)
+            net.receive("data_packet", function() Package:OnReceivePacket() end)
+            net.receive("save_hitboxes", function() Spawner:SaveHitboxes() end)
+        end
+    end
+    
+    -- >> Package; assemble split peices of data
+    do
+        local Instances = {}
+        
+        -- Create new package
+        local function CreatePackage(PacketCount)
+            local package = {}
+            table.insert(Instances, package)
+            
+            local data = {}
+            local packetsLeft = PacketCount
+            
+            -- # Methods
+            
+            -- Build data over many packers
+            // TODO: Spawner shouldn't be baked into this
+            function package:AddPacket(Packet)
+                for I = 1, #Packet do
+                    table.insert(data, Packet[I])
+                end
+                
+                packetsLeft = packetsLeft - 1
+                
+                if packetsLeft < 1 then
+                    Spawner:AddHitbox(data)
+                end
+            end
+            
+            -- # Accessors
+            
+            function package:GetData() return data end
+            
+            return package
+        end
+        
+        -- Read format
+        function Package:OnReceiveFormat()
+            CreatePackage(net.readUInt(16))
+        end
+        
+        -- Read packet
+        function Package:OnReceivePacket()
+            Instances[#Instances]:AddPacket(net.readTable())
+        end
+    end
+    
+    -- >> Spawner; manage hitboxes, orders, and prop spawning
+    do
+        local Hitboxes = {}
+        local SavedHitboxes = {}
+        local SpawnQueue = {}
+        
+        local SpawnLoop = Empty
+        
+        -- Place an order to spawn custom prop
+        function Spawner:QueueProp(ID, Func)
+            if not SpawnQueue[ID] then
+                SpawnQueue[ID] = {}
+            end
+            
+            table.insert(SpawnQueue[ID], Func)
+        end
+        
+        -- Add a hitbox
+        function Spawner:AddHitbox(Hitbox)
+            table.insert(Hitboxes, Hitbox)
+        end
+        
+        -- Save named Hitboxes
+        function Spawner:SaveHitboxes()
+            local id = net.readString()
+            SavedHitboxes[id] = Hitboxes
+            Hitboxes = {}
+            Console:Print(string.format("%s %s", "Received and saved hitboxes for", id))
+            
+            timer.create("fill_order-" .. id, SpawnRate, 0, function() SpawnLoop(id) end)
+        end
+        
+        -- Try to spawn instances of hitbox
+        function SpawnLoop(ID)
+            if not SpawnQueue[ID] or #SpawnQueue[ID] == 0 then
+                timer.remove("fill_order-" .. ID)
+                print(string.format("%s %s", "Spawned all instances of", ID))
+                return
+            end
+            
+            if not prop.canSpawn() then return end
+            
+            local func = table.remove(SpawnQueue[ID], 1)
+            local ent = prop.createCustom(chip():getPos(), Angle(), SavedHitboxes[ID], true)
+            func(ent)
+        end
+    end
+end
+
+if CLIENT then
+    local MeshBuilder = {}
+    local Importer = {}
+    
+    local HomeFolder = "unDEFined20/hitbox_mesh"
+    
+    -- >> Setup
+    do
+        -- Load a .obj file into convex hitboxes
+        function Chisel:LoadMeshConcave(RelativePath, ID)
+            if player() != owner() then return end
+            
+            local fullPath = string.format("%s/%s.%s", HomeFolder, RelativePath, "obj")
+            local success, hitboxes = Importer:Load(fullPath)
+            
+            if not success then return end
+            
+            local hitboxCount = #hitboxes
+            for k, hitbox in ipairs(hitboxes) do
+                local object = Package:Create(hitbox)
+                
+                if k == hitboxCount then
+                    object.OnFinished = function()
+                        Console:Print(string.format("%s %s (%s) %s", "Sending hitboxes for", ID, fullPath, "to server"))
+                        net.start("save_hitboxes")
+                            net.writeString(ID)
+                        net.send()
+                    end
+                end
+            end
+        end
+        
+        -- Set size for data chunks
+        function Chisel:SetPacketSize(Value)
+            Package:SetPacketSize(Value)
+        end
+        
+        function Chisel:Initialize()
+            Manager:Initialize()
+        end
+    end
+    
+    -- >> Manager; very common stuff
+    do
+        function Manager:Initialize()
+            if player() != owner() then return end
+            
+            timer.create("send_to_server", NetworkRate, 0, function() Package:OnNet() end)
+        end
+    end
+    
+    -- >> Importer; loads .obj files
+    do
+        local OpenFile = {}
+        local LineContent = ""
+        
+        local ImportVertices = Empty
+        local GetLineContent = Empty
+        local ReadVertex = Empty
+        
+        -- Load a mesh represented in .obj format
+        function Importer:Load(Path)
+            if not file.exists(HomeFolder) then
+                file.createDir(HomeFolder)
+            end
+            
+            if not file.exists(Path) then
+                print(Path .. " does not exist!")
+                return false
+            end
+            
+            OpenFile = file.open(Path, "r")
+            LineContent = ""
+            local hitboxes = {}
+            
+            hitboxes = ImportVertices()
+            
+            OpenFile:close()
+            return true, hitboxes
+        end
+        
+        -- Import vertices only
+        function ImportVertices()
+            local hitboxes = {}
+            local curHitbox = {}
+            
+            while GetLineContent() do
+                if LineContent[1] == "v" then
+                    table.insert(curHitbox, ReadVertex())
+                elseif LineContent[1] == "o" then
+                    curHitbox = {}
+                    table.insert(hitboxes, curHitbox)
+                end
+            end
+            
+            return hitboxes
+        end
+        
+        -- Save line's contents, if there are any
+        -- For use in while loop
+        function GetLineContent()
+            LineContent = OpenFile:readLine()
+            return LineContent != nil
+        end
+        
+        -- Read current line as vertex
+        function ReadVertex()
+            local args = string.explode(" ", LineContent)
+            return Vector(tonumber(args[2]), tonumber(args[3]), tonumber(args[4]))
+        end
+    end
+    
+    -- >> Package; split big data into packets
+    do
+        local Instances = {}
+        local PacketSize = 75
+        
+        -- Make smaller packets out of a package
+        function Package:Create(Data)
+            local package = {}
+            package.OnFinished = nil
+            table.insert(Instances, package)
+            
+            local packets = {}
+            local packetCount = math.ceil(#Data / PacketSize)
+            local sentFormat = false
+            local finishCalled = false
+            
+            local SendPacket = Empty
+            local SendFormat = Empty
+            
+            for I = 1, packetCount do
+                local packet = {}
+                local offset = (I - 1) * PacketSize
+                
+                for J = 1, PacketSize do
+                    local data = Data[offset + J]
+                    
+                    if not data then break end
+                    
+                    table.insert(packet, data)
+                end
+                
+                packets[I] = packet
+            end
+            
+            -- # Methods
+            
+            -- Returns true if there is data left to send
+            function package:Send()
+                if not SendFormat() then return true end
+                return SendPacket()
+            end
+            
+            -- Send packet
+            function SendPacket()
+                if #packets == 0 then
+                    if package.OnFinished then package.OnFinished() end
+                    return false
+                end
+                
+                net.start("data_packet")
+                    net.writeTable(table.remove(packets, 1))
+                net.send()
+                
+                return true
+            end
+            
+            -- Send format
+            function SendFormat()
+                if sentFormat then return sentFormat end
+                
+                net.start("data_format")
+                    net.writeUInt(packetCount, 16)
+                net.send()
+                
+                sentFormat = true
+                return sentFormat
+            end
+            
+            -- # Accessors
+            
+            function package:GetData() return data end
+            
+            return package
+        end
+        
+        function Package:OnNet()
+            local package = Instances[1]
+            
+            if not package then return end
+            
+            if not package:Send() then
+                table.remove(Instances, 1)
+            end
+        end
+        
+        -- # Accessors
+        
+        function Package:SetPacketSize(Value) PacketSize = Value end
+    end
+end
+
+return Chisel
