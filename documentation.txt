@@ -15,13 +15,25 @@
     Chisel:LoadMeshConcave(string FileName, string ID)
         Load a mesh & send it to server
         FileName DOES NOT include the extension, and is relative to [ sf_filedata/undefined20/hitbox_mesh ]
-        ID is whatever you want; used for spawning props with this data
+        ID is whatever you want; used for spawning props with Chisel:SpawnCustom
+        Do this before calling [Chisel:Initialize] !
+    
+    Chisel:SpawnSingle(string FileName, function(entity) Func)
+        Load a mesh & spawn it as soon as possible
+        FileName works the same as Chisel:LoadMeshConcave
+        Func takes an entity input; this is the prop that ends up spawning
+        Func allows you to do some final things to the prop, like set its position, parent it, etc.
+        Do this before calling [Chisel:Initialize] !
+    
+    Chisel:SpawnAllInDir(string Directory, function(entity) Func)
+        Load a folder of meshes & spawn them as soon as possible
+        FileName works similar to Chisel:LoadMeshConcave, but this is the folder not the file
+        Func works the same as Chisel:SpawnSingle
         Do this before calling [Chisel:Initialize] !
     
     Chisel:SpawnCustom(string ID, function(entity) Func)
         Places an order to spawn a prop using data from ID
-        Func takes an entity input; this is the prop that ends up spawning
-        Func allows you to do some final things to the prop, like set its position, parent it, etc.
+        Func works the same as Chisel:SpawnSingle
         Do this before calling [Chisel:Initialize] !
     
     Chisel:Initialize()

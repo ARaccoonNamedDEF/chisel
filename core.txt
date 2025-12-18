@@ -50,10 +50,22 @@ if SERVER then
     
     -- >> Setup
     do
-        -- Place an order for cuspom prop
+        -- Place orders for cuspom prop
         -- Orders should be placed before the hitbox gets fully loaded
+        
+        -- Instance from name ID
         function Chisel:SpawnCustom(ID, Func)
             Spawner:QueueProp(ID, Func)
+        end
+        
+        -- Instance from filepath
+        function Chisel:SpawnSingle(FilePath, Func)
+            local separations = string.split(FilePath, "/")
+            Spawner:QueueProp(separations[#separations], Func)
+        end
+        
+        function Chisel:SpawnAllInDir(Folder, Func)
+            Spawner:AutoQueue(Folder, Func)
         end
         
         function Chisel:Initialize()
@@ -121,6 +133,7 @@ if SERVER then
         local Hitboxes = {}
         local SavedHitboxes = {}
         local SpawnQueue = {}
+        local AutoQueue = {}
         
         local SpawnLoop = Empty
         
@@ -131,6 +144,14 @@ if SERVER then
             end
             
             table.insert(SpawnQueue[ID], Func)
+        end
+        
+        function Spawner:AutoQueue(ID, Func)
+            if not AutoQueue[ID] then
+                AutoQueue[ID] = {}
+            end
+            
+            table.insert(AutoQueue[ID], Func)
         end
         
         -- Add a hitbox
@@ -150,6 +171,18 @@ if SERVER then
         
         -- Try to spawn instances of hitbox
         function SpawnLoop(ID)
+            
+            if AutoQueue[ID] then
+                if not prop.canSpawn() then return end
+                if table.isEmpty(SavedHitboxes[ID]) then return end
+                
+                local ent = prop.createCustom(chip():getPos(), Angle(), SavedHitboxes[ID], true)
+                
+                SavedHitboxes[ID] = {}
+                
+                return
+            end
+            
             if not SpawnQueue[ID] or #SpawnQueue[ID] == 0 then
                 timer.remove("fill_order-" .. ID)
                 print(string.format("%s %s", "Spawned all instances of", ID))
@@ -174,10 +207,16 @@ if CLIENT then
     -- >> Setup
     do
         -- Load a .obj file into convex hitboxes
-        function Chisel:LoadMeshConcave(RelativePath, ID)
+        function Chisel:LoadMeshConcave(RelativePath, ID, ExtensionIncluded)
             if player() != owner() then return end
             
-            local fullPath = string.format("%s/%s.%s", HomeFolder, RelativePath, "obj")
+            local fullPath = ""
+            if not ExtensionIncluded then
+                fullPath = string.format("%s/%s.%s", HomeFolder, RelativePath, "obj")
+            else
+                fullPath = string.format("%s/%s", HomeFolder, RelativePath)
+            end
+            
             local success, hitboxes = Importer:Load(fullPath)
             
             if not success then return end
@@ -194,6 +233,26 @@ if CLIENT then
                         net.send()
                     end
                 end
+            end
+        end
+        
+        -- Same as LoadMeshConcave, but use FilePath as ID
+        function Chisel:SpawnSingle(FilePath, Func)
+            if player() != owner() then return end
+            
+            local separations = string.split(FilePath, "/")
+            Chisel:LoadMeshConcave(FilePath, separations[#separations])
+        end
+        
+        -- Load all .obj files in Folder
+        function Chisel:SpawnAllInDir(Folder, Func)
+            if player() != owner() then return end
+            
+            local fullPath = string.format("%s/%s", HomeFolder, Folder)
+            local files, _ = Importer:GetAllInDir(fullPath)
+            
+            for _, fileName in ipairs(files) do
+                Chisel:LoadMeshConcave(string.format("%s/%s", Folder, fileName), Folder, true)
             end
         end
         
@@ -244,6 +303,20 @@ if CLIENT then
             
             OpenFile:close()
             return true, hitboxes
+        end
+        
+        -- Get all files in folder
+        function Importer:GetAllInDir(Path)
+            if not file.exists(HomeFolder) then
+                file.createDir(HomeFolder)
+            end
+            
+            if not file.exists(Path) then
+                print(Path .. " does not exist!")
+                return 0
+            end
+            
+            return file.find(string.format("%s/*.obj", Path))
         end
         
         -- Import vertices only
