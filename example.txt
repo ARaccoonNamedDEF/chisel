@@ -1,0 +1,36 @@
+--@name chisel_interfaces/Example
+--@author DEF
+--@shared
+--@include chisel/core.txt
+
+local Chisel = require("chisel/core.txt")
+
+// This custom function aligns object to starfall chip
+local DefaultSpawn = function(Ent)
+    Ent:setPos(chip():getPos())
+    Ent:setAngles(chip():getAngles())
+end
+
+-- # # # # # # # # # # # # # # # # # # # # # --
+
+// All your files should be relative to [garrysmod/data/sf_filedata/undefined20/hitbox_mesh]
+
+--[[
+    If you want to spawn a single item, you can do something like this.
+    
+    In this example there is a folder called [test] and in that folder is the file [test_cube.obj].
+    ( The chip doesn't come with .obj files so you will just get a warning message )
+]]
+Chisel:SpawnSingle("test/test_model", DefaultSpawn)
+
+--[[
+    If you want to spawn everything in a folder, you can do this
+    
+    In this example there is a folder called [test].
+    The chip will try to spawn all the .obj files it sees in there.
+]]
+//Chisel:SpawnAllInDir("test", DefaultSpawn)
+
+-- # # # # # # # # # # # # # # # # # # # # # --
+
+Chisel:Initialize()
